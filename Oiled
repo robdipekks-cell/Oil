@@ -1,0 +1,279 @@
+local Fluent = loadstring(game:HttpGet("https://github.com/dawid-scripts/Fluent/releases/latest/download/main.lua"))()
+local Player = game.Players.LocalPlayer
+local RS = game:GetService("ReplicatedStorage")
+local PPS = game:GetService("ProximityPromptService")
+
+local Window = Fluent:CreateWindow({
+    Title = "Oil Empire",
+    SubTitle = "By Oorbits",
+    TabWidth = 160,
+    Size = UDim2.fromOffset(580, 460),
+    Acrylic = true,
+    Theme = "Dark"
+})
+
+-- [[ DATA TABLES ]] --
+local drillData = {
+    {Name = "Basic Drill", Price = 500, Tier = "Common"}, {Name = "Strong Drill", Price = 1800, Tier = "Common"}, {Name = "Enhanced Drill", Price = 3600, Tier = "Common"}, {Name = "Speed Drill", Price = 7200, Tier = "Common"}, {Name = "Candy Drill", Price = 20000, Tier = "Common"}, {Name = "Octopus Drill", Price = 45000, Tier = "Common"}, {Name = "Banana Drill", Price = 50000, Tier = "Common"}, {Name = "Mini Ruby Drill", Price = 5000000, Tier = "Common"}, {Name = "Quantum Drill", Price = 10000000, Tier = "Common"},
+    {Name = "Reinforced Drill", Price = 12000, Tier = "Uncommon"}, {Name = "Industrial Drill", Price = 20000, Tier = "Uncommon"}, {Name = "Double Industrial Drill", Price = 30000, Tier = "Uncommon"},
+    {Name = "Turbo Drill", Price = 80000, Tier = "Rare"}, {Name = "Mega Drill", Price = 140000, Tier = "Rare"}, {Name = "Mega Emerald Drill", Price = 400000, Tier = "Rare"},
+    {Name = "Hell Drill", Price = 1225000, Tier = "Legendary"}, {Name = "Plasma Drill", Price = 4500000, Tier = "Legendary"}, {Name = "Huge Long Drill", Price = 40000000, Tier = "Legendary"}, {Name = "Mega Plasma Drill", Price = 95000000, Tier = "Legendary"},
+    {Name = "Multi Drill", Price = 280000000, Tier = "Mythical"}, {Name = "Lava Drill", Price = 900000000, Tier = "Mythical"}, {Name = "Ice Plasma Drill", Price = 2400000000, Tier = "Mythical"}, {Name = "Crystal Drill", Price = 9000000000, Tier = "Mythical"},
+    {Name = "Diamond Drill", Price = 27500000000, Tier = "Divine"}, {Name = "Ruby Drill", Price = 85500000000, Tier = "Divine"}, {Name = "Fusion Drill", Price = 187500000000, Tier = "Divine"}, {Name = "Uranium Drill", Price = 437500000000, Tier = "Divine"}
+}
+
+local refineryData = {
+    {Name = "Basic Refinery", Price = 500, Tier = "Common"}, {Name = "Enhanced Refinery", Price = 2500, Tier = "Common"}, {Name = "Reinforced Refinery", Price = 6250, Tier = "Common"}, {Name = "Advanced Refinery", Price = 20000, Tier = "Common"},
+    {Name = "Plasma Refinery", Price = 50000, Tier = "Uncommon"}, {Name = "Industrial Refinery", Price = 200000, Tier = "Uncommon"}, {Name = "Energy Refinery", Price = 700000, Tier = "Uncommon"},
+    {Name = "Mega Refinery", Price = 3000000, Tier = "Rare"}, {Name = "Quantum Refinery", Price = 5000000, Tier = "Rare"},
+    {Name = "Ice Refinery", Price = 8000000, Tier = "Legendary"}, {Name = "Hell Refinery", Price = 16000000, Tier = "Legendary"}, {Name = "Mega Quantum Refinery", Price = 90000000, Tier = "Legendary"}, {Name = "Mega Energy Refinery", Price = 150000000, Tier = "Legendary"},
+    {Name = "Lava Refinery", Price = 360000000, Tier = "Mythical"}, {Name = "Crystal Refinery", Price = 600000000, Tier = "Mythical"},
+    {Name = "Diamond Refinery", Price = 5000000000, Tier = "Divine"}, {Name = "Ruby Refinery", Price = 50000000000, Tier = "Divine"}, {Name = "Fusion Refinery", Price = 285000000000, Tier = "Divine"}, {Name = "Uranium Refinery", Price = 625000000000, Tier = "Divine"}
+}
+
+local decoData = {
+    {Name = "Radio Tower", Price = 1000000, Tier = "Special"}, {Name = "Basic Wind Turbine", Price = 900000, Tier = "Income"}, {Name = "Medium Wind Turbine", Price = 5400000, Tier = "Income"}, {Name = "Golden Wind Turbine", Price = 60000000, Tier = "Income"},
+    {Name = "Trees", Price = 10, Tier = "Deco"}, {Name = "Light Pole", Price = 3000, Tier = "Deco"}, {Name = "Potted Flowers", Price = 5000, Tier = "Deco"}, {Name = "Container Stack", Price = 10000, Tier = "Deco"}, {Name = "Garden Arch", Price = 100000, Tier = "Deco"}, {Name = "Duck Statue", Price = 10000000, Tier = "Deco"}, {Name = "Fountain", Price = 1000000000, Tier = "Deco"}, {Name = "Oil Monument", Price = 100000000000, Tier = "Deco"}, {Name = "Throne", Price = 500000000000, Tier = "Deco"}
+}
+
+-- [[ STATE ]] --
+local autoCollect, collectSpeed = false, 0.5
+local autoSell, targetPrice = false, 0
+local shopToggles = { DrillShop = {}, RefineryShop = {}, DecorationShop = {} }
+local shopLabels = { DrillShop = {}, RefineryShop = {}, DecorationShop = {} }
+local pickSettings = { All = false, Drills = false, Refs = false, DrillFilter = "", RefFilter = "" }
+local autoSteal, promptConn = false, nil
+
+-- [[ HELPERS ]] --
+local function format(n)
+    local f = {{10^12, "T"}, {10^9, "B"}, {10^6, "M"}, {10^3, "k"}}
+    for _, v in ipairs(f) do if n >= v[1] then return string.format("%.1f%s", n / v[1], v[2]) end end
+    return tostring(n)
+end
+
+local function getMyPlot()
+    for i = 1, 6 do
+        local p = workspace.Plots:FindFirstChild("Plot"..i)
+        if p and p:FindFirstChild("OwnerTag") then
+            if p.OwnerTag.BillboardGui.Main.TextLabel.Text:find(Player.Name) then return p end
+        end
+    end
+    return nil
+end
+
+-- [[ TABS ]] --
+local Tabs = {
+    Main = Window:AddTab({ Title = "General", Icon = "settings" }),
+    Steal = Window:AddTab({ Title = "Instant Steal", Icon = "rocket" }),
+    PickUp = Window:AddTab({ Title = "Pick Up", Icon = "trash" }),
+    DrillShop = Window:AddTab({ Title = "Drills", Icon = "hammer" }),
+    RefineryShop = Window:AddTab({ Title = "Refineries", Icon = "factory" }),
+    DecoShop = Window:AddTab({ Title = "Decorations", Icon = "palmtree" }),
+    Sell = Window:AddTab({ Title = "Auto Sell", Icon = "banknote" })
+}
+
+-- [[ 1. INSTANT STEAL & AUTO TELEPORT ]] --
+-- Added "Sticker" Banner
+Tabs.Steal:AddParagraph({
+    Title = "🥷STEAL SYSTEM ",
+    Content = "⚡ Instant Steal Enabled\n⛽ Auto-Teleport Ready\n\nEnsure you start the steal manually first if using Auto Steal Loop."
+})
+
+Tabs.Steal:AddToggle("InstantPP", {Title = "Instant Proximity Prompts", Default = false}):OnChanged(function(v)
+    if v then
+        if fireproximityprompt then
+            promptConn = PPS.PromptButtonHoldBegan:Connect(function(prompt)
+                fireproximityprompt(prompt)
+            end)
+        else
+            Fluent:Notify({Title = "Error", Content = "fireproximityprompt missing", Duration = 5})
+        end
+    else
+        if promptConn then promptConn:Disconnect() end
+    end
+end)
+
+Tabs.Steal:AddToggle("AutoStealLoop", {Title = "Auto Steal Teleport", Default = false}):OnChanged(function(v)
+    autoSteal = v
+    task.spawn(function()
+        while autoSteal do
+            local myPlot = getMyPlot()
+            local character = Player.Character
+            if character and character:FindFirstChild("HumanoidRootPart") then
+                local hasGasoline = character:FindFirstChild("Gasoline")
+                
+                if hasGasoline then
+                    -- If holding gasoline, teleport to YOUR plot
+                    if myPlot and myPlot:FindFirstChild("TpHere") then
+                        if (character.HumanoidRootPart.Position - myPlot.TpHere.Position).Magnitude > 10 then
+                            character.HumanoidRootPart.CFrame = myPlot.TpHere.CFrame
+                        end
+                    end
+                else
+                    -- Scan for where you are currently the "Holder"
+                    for i = 1, 6 do
+                        local plot = workspace.Plots:FindFirstChild("Plot"..i)
+                        if plot and plot ~= myPlot and plot:FindFirstChild("Sign") then
+                            local screenText = plot.Sign.Screen.SurfaceGui.Frame.HolderName.Text
+                            if screenText:find(Player.Name) then
+                                -- Teleport to the target plot to grab the gas
+                                if plot:FindFirstChild("TpHere") then
+                                    if (character.HumanoidRootPart.Position - plot.TpHere.Position).Magnitude > 10 then
+                                        character.HumanoidRootPart.CFrame = plot.TpHere.CFrame
+                                    end
+                                end
+                                break -- Found the target plot, no need to check others
+                            end
+                        end
+                    end
+                end
+            end
+            task.wait(0.2)
+        end
+    end)
+end)
+
+Tabs.Main:AddParagraph({
+    Title = "Auto Collect",
+    Content = "Auto Collect Your Gas Without Worrying of Anyone Stealing It."
+})
+
+-- [[ 2. GENERAL ]] --
+Tabs.Main:AddToggle("AutoCollect", {Title = "Auto Collect Oil", Default = false}):OnChanged(function(v)
+    autoCollect = v
+    task.spawn(function()
+        while autoCollect do
+            local p = getMyPlot()
+            if p and Player.Character and Player.Character:FindFirstChild("HumanoidRootPart") then
+                for _, b in pairs(p.Buildings:GetChildren()) do
+                    if b.PrimaryPart then
+                        firetouchinterest(Player.Character.HumanoidRootPart, b.PrimaryPart, 0)
+                        firetouchinterest(Player.Character.HumanoidRootPart, b.PrimaryPart, 1)
+                    end
+                end
+            end
+            task.wait(collectSpeed)
+        end
+    end)
+end)
+Tabs.Main:AddSlider("CollectSpeed", {Title = "Collect Speed", Default = 0.5, Min = 0.1, Max = 1, Rounding = 1, Callback = function(v) collectSpeed = v end})
+
+Tabs.PickUp:AddParagraph({
+    Title = "Auto Pick Up",
+    Content = "Auto Picks All Your Drill Or Refineries Base On Your Choice."
+})
+
+-- [[ 3. PICK UP ]] --
+Tabs.PickUp:AddToggle("PickAll", {Title = "Pick Up All", Default = false}):OnChanged(function(v)
+    pickSettings.All = v
+    task.spawn(function()
+        while pickSettings.All do
+            local p = getMyPlot()
+            if p then for _, b in pairs(p.Buildings:GetChildren()) do
+                RS.Packages.Knit.Services.BaseService.RE.DeleteBuilding:FireServer(b.Name, "PickUp")
+            end end
+            task.wait(0)
+        end
+    end)
+end)
+
+Tabs.PickUp:AddInput("DrillF", {Title = "Drill Filter", Callback = function(v) pickSettings.DrillFilter = v end})
+Tabs.PickUp:AddToggle("PickDrills", {Title = "Pick Drills", Default = false}):OnChanged(function(v)
+    pickSettings.Drills = v
+    task.spawn(function()
+        while pickSettings.Drills do
+            local p = getMyPlot()
+            if p then for _, b in pairs(p.Buildings:GetChildren()) do
+                if b:GetAttribute("Type") == "Drill" then
+                    if pickSettings.DrillFilter == "" or b:GetAttribute("Name"):find(pickSettings.DrillFilter) then
+                        RS.Packages.Knit.Services.BaseService.RE.DeleteBuilding:FireServer(b.Name, "PickUp")
+                    end
+                end
+            end end
+            task.wait(0)
+        end
+    end)
+end)
+
+Tabs.PickUp:AddInput("RefF", {Title = "Refinery Filter", Callback = function(v) pickSettings.RefFilter = v end})
+Tabs.PickUp:AddToggle("PickRefs", {Title = "Pick Refineries", Default = false}):OnChanged(function(v)
+    pickSettings.Refs = v
+    task.spawn(function()
+        while pickSettings.Refs do
+            local p = getMyPlot()
+            if p then for _, b in pairs(p.Buildings:GetChildren()) do
+                if b:GetAttribute("Type") == "Refinery" then
+                    if pickSettings.RefFilter == "" or b:GetAttribute("Name"):find(pickSettings.RefFilter) then
+                        RS.Packages.Knit.Services.BaseService.RE.DeleteBuilding:FireServer(b.Name, "PickUp")
+                    end
+                end
+            end end
+            task.wait(0)
+        end
+    end)
+end)
+
+-- [[ 4. ORGANIZED SHOPS (FIXED RESTOCK BUG) ]] --
+local function BuildShop(tab, id, data)
+    local tier = ""
+    for _, item in ipairs(data) do
+        if item.Tier ~= tier then tier = item.Tier; tab:AddSection("--- " .. tier .. " ---") end
+        tab:AddToggle(id..item.Name, {Title = "Auto-Buy " .. item.Name, Default = false}):OnChanged(function(v)
+            shopToggles[id][item.Name] = v
+            if v then task.spawn(function()
+                while shopToggles[id][item.Name] do
+                    local success, guiText = pcall(function() return Player.PlayerGui.Main[id].List[item.Name].Stock.Text end)
+                    
+                    if success and guiText then
+                        -- This prevents the code from breaking if it says "Sold Out" instead of a number
+                        local stockCount = tonumber(guiText:match("%d+")) or 0 
+                        
+                        if stockCount > 0 then
+                            RS.Packages.Knit.Services.StoresService.RE.Purchase:FireServer(id, item.Name)
+                            task.wait(0.5)
+                        end
+                    end
+                    task.wait(0.5) -- Continues to loop and wait for restock without crashing
+                end
+            end) end
+        end)
+        shopLabels[id][item.Name] = tab:AddParagraph({ Title = item.Name, Content = "Price: $" .. format(item.Price) .. " | Stock: --" })
+    end
+end
+
+BuildShop(Tabs.DrillShop, "DrillShop", drillData)
+BuildShop(Tabs.RefineryShop, "RefineryShop", refineryData)
+BuildShop(Tabs.DecoShop, "DecorationShop", decoData)
+
+Tabs.Sell:AddParagraph({
+    Title = "Auto Sell",
+    Content = "Auto Sell Your Gas Base On Your Amount"
+})
+
+-- [[ 5. AUTO SELL ]] --
+Tabs.Sell:AddInput("SellPrice", {Title = "Target Gas Price", Callback = function(v) targetPrice = tonumber(v) or 0 end})
+Tabs.Sell:AddToggle("AutoSell", {Title = "Enable Auto Sell", Default = false}):OnChanged(function(v)
+    autoSell = v
+    task.spawn(function()
+        while autoSell do
+            if RS.GasPrice.Value >= targetPrice then
+                RS.Packages.Knit.Services.BaseService.RE.SellGas:FireServer()
+            end
+            task.wait(1)
+        end
+    end)
+end)
+
+-- [[ UI SYNC LOOP ]] --
+task.spawn(function()
+    while true do
+        for sId, labels in pairs(shopLabels) do
+            local dat = (sId == "DrillShop" and drillData) or (sId == "RefineryShop" and refineryData) or decoData
+            for _, item in ipairs(dat) do
+                local s, text = pcall(function() return Player.PlayerGui.Main[sId].List[item.Name].Stock.Text end)
+                if s and labels[item.Name] then labels[item.Name]:SetDesc("Price: $" .. format(item.Price) .. " | Stock: " .. text) end
+            end
+        end
+        task.wait(0.5)
+    end
+end)
